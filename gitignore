@@ -1,0 +1,16 @@
+# build outputs
+pipeline
+test_rb
+pipeline_tsan
+*.o
+
+# generated results (keep curated graphs in docs/)
+results/
+
+# python
+__pycache__/
+*.pyc
+
+# editor / OS
+.vscode/
+.DS_Store
