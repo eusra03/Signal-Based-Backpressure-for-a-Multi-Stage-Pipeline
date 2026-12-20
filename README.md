@@ -155,8 +155,7 @@ The heavy phase averages about 18 ms, above the game's frame interval, so queues
 | Intensive GFX sequence | Backpressure | 153 ms | 8.8% | 109 | 55 |
 
 The UI:
-<img width="1208" height="684" alt="Screenshot 2026-12-20 190454" src="https://github.com/user-attachments/assets/2000fac5-cd51-44d5-b86f-4ee308a64909" /><img width="1269" height="789" alt="Screenshot 2026-12-20 192647" src="https://github.com/user-attachments/assets/f388a74c-e5a7-4d21-9444-70b3cea14ebe" />
-
+<img width="1208" height="684" alt="Screenshot 2026-12-20 190454" src="https://github.com/user-attachments/assets/2000fac5-cd51-44d5-b86f-4ee308a64909" />
 <img width="1213" height="680" alt="Screenshot 2026-12-20 190849" src="https://github.com/user-attachments/assets/abe33de9-bf26-4b2f-bd61-285ebd4e1448" />
 <img width="1278" height="1031" alt="Screenshot 2026-12-21 005526" src="https://github.com/user-attachments/assets/742c9230-f928-4ad4-ae2d-2f53677cdfd2" />
 <img width="1215" height="766" alt="Screenshot 2026-12-21 013425" src="https://github.com/user-attachments/assets/c7336f39-ac00-4760-84a0-99688cc0be49" />
