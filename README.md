@@ -1,5 +1,7 @@
 # Signal-Based Backpressure Pipeline
 
+Walkthrough: https://youtu.be/U3yXXXxnAM0
+
 A multi-stage pipeline written in **C and POSIX** that keeps queueing latency under control using **backpressure implemented with signals**. Built for the *CSE 323 Operating Systems Design* course.
 
 When a stage in a pipeline (for example render → frame generation → display) is slower than the stage before it, items pile up in the buffers between them and every item waits behind the whole queue. This project models that problem and fixes it: when a bounded queue passes a high watermark, a signal tells the source to pause, and a second signal resumes it once the queue drains.
