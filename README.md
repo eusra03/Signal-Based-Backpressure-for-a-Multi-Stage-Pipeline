@@ -1,5 +1,6 @@
 # Signal-Based Backpressure Pipeline
 
+Speedup walkthrough (5min) : https://youtu.be/vMB0MBsmSII
 Walkthrough: https://youtu.be/fIR-HLEMc4o
 
 A multi-stage pipeline written in **C and POSIX** that keeps queueing latency under control using **backpressure implemented with signals**. Built for the *CSE 323 Operating Systems Design* course.
