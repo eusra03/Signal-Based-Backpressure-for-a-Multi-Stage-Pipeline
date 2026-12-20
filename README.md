@@ -6,7 +6,6 @@ When a stage in a pipeline (for example render → frame generation → display)
 
 **Result:** p99 latency dropped from about 2,230 ms to 84 ms under steady load (~27x) and from about 560 ms to 84 ms under bursty load, at a measurable cost in throughput under bursts. The project reports that trade-off instead of hiding it.
 
-![Queue depth with and without backpressure](docs/queue_depth.png)
 
 ## How it works
 
@@ -47,7 +46,6 @@ Ubuntu 24.04 in VirtualBox, 2,000 items, 2 ms per item in the process stage.
 | Bursty | No backpressure | 430/s | 329 ms | 560 ms | 239 |
 | Bursty | Backpressure | 360/s | 30 ms | 84 ms | 35 |
 
-![Latency vs throughput trade-off](docs/tradeoff.png)
 
 **Key findings**
 
@@ -88,7 +86,6 @@ gcc -g -fsanitize=thread -pthread -o pipeline_tsan pipeline.c ringbuf.c
 
 `make gui` starts a small Python server (standard library only). The page shows two runs side by side, for example no backpressure against static or adaptive backpressure, with the queue, the source's paused state, and each signal as it is sent.
 
-![Dashboard](docs/dashboard.png)
 
 ## Extra experiment: frame-generation smoothness test
 
@@ -115,8 +112,6 @@ The main benchmark measures latency in a generic pipeline. This extra feature pu
 | GPU spikes (12 of 120 frames take 30 ms) | Backpressure | 142 ms | 5.5% | 113 | 57 |
 | Overloaded (20 ms per frame) | No backpressure | 2075 ms | 17.2% | 99 | 60 |
 | Overloaded (20 ms per frame) | Backpressure | 97 ms | 17.3% | 99 | 50 |
-
-![Frame generation dashboard](docs/frame_dashboard.png)
 
 **What it shows**
 
