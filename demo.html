@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Frame Gen Demo - the same scene through two pipelines</title>
+<style>
+:root{color-scheme:dark;--bg:#06070c;--ink:#d6e4ff;--dim:#6f7f9f;--a:#ff4f7b;--b:#35e0ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.4 "IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
+header{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:12px 16px;border-bottom:1px solid #151a2a}
+h1{font-size:17px;margin:0 8px 0 0;letter-spacing:.5px}
+button,select{background:#10172a;color:var(--ink);border:1px solid #2a3556;padding:6px 12px;font:inherit;cursor:pointer}
+button.go{background:#1d3bff;border-color:#4d66ff}
+.wrap{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:14px 16px;max-width:1280px;margin:auto}
+@media(max-width:800px){.wrap{grid-template-columns:1fr}}
+.p{border:1px solid #1a2238;padding:8px;background:#090b13}
+.p h2{margin:0 0 6px;font-size:14px}.p.l h2{color:var(--a)}.p.r h2{color:var(--b)}
+.p small{color:var(--dim)}
+.scr{position:relative;outline:2px solid transparent}
+canvas{display:block;width:100%;image-rendering:pixelated;background:#000}
+.scr:after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 1px,transparent 1px 3px)}
+.hud{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0 4px}
+.hud div{background:#0d1222;padding:5px 7px}.hud b{display:block;font-size:19px}.hud span{color:var(--dim);font-size:11px}
+.l .hud b{color:var(--a)}.r .hud b{color:var(--b)}
+#sum{margin:0 16px 8px;padding:10px 14px;background:#0d1222;min-height:42px}
+footer{padding:4px 16px 20px;color:var(--dim);max-width:1280px;margin:auto}
+</style></head><body>
+<header><h1>Frame Gen Demo</h1>
+<button class="go" id="go">Run</button>
+<label>length <select id="len"><option>10</option><option selected>15</option><option>20</option><option>30</option></select> s</label>
+<label>speed <select id="spd"><option value="1" selected>1x</option><option value=".5">0.5x</option><option value=".25">0.25x</option></select></label>
+<span style="color:var(--dim)">Same scripted heavy scene, same GPU cost curve, two pipelines. Watch the lag and the freezes.</span></header>
+<div class="wrap">
+<section class="p l"><h2>No backpressure</h2><small>frames pile up behind frame generation</small>
+<div class="scr" id="sa"><canvas id="ca" width="320" height="180"></canvas></div>
+<div class="hud"><div><b id="la">0</b><span>latency ms</span></div><div><b id="ma">0</b><span>missed refreshes</span></div><div><b id="qa">0</b><span>queue</span></div><div><b id="ta">0</b><span>throttles</span></div></div>
+<canvas id="tla" width="600" height="30"></canvas><canvas id="spa" width="600" height="50"></canvas></section>
+<section class="p r"><h2>Backpressure</h2><small>queue too long, so the game pauses</small>
+<div class="scr" id="sb"><canvas id="cb" width="320" height="180"></canvas></div>
+<div class="hud"><div><b id="lb">0</b><span>latency ms</span></div><div><b id="mb">0</b><span>missed refreshes</span></div><div><b id="qb">0</b><span>queue</span></div><div><b id="tb">0</b><span>throttles</span></div></div>
+<canvas id="tlb" width="600" height="30"></canvas><canvas id="spb" width="600" height="50"></canvas></section>
+</div>
+<div id="sum">Press Run. Each screen shows the scene at the moment of the frame it is displaying, so any delay is visible as the picture trailing behind the white marker.</div>
+<footer>Timeline bar: white marker = what is happening now, coloured marker = what the screen shows. The gap is input-to-screen latency. A red flash means the display had no new frame and repeated the old one. Frames marked GEN are generated in-between frames. This is a deterministic simulation of the model in framegen.c (60 fps game, 120 Hz display, 6-slot present queue, throttle at 3 queued frames, release at 1), so results do not depend on your machine.</footer>
+<script>
+//SIM-START
+const R=1/60,RF=1/120,CAP2=6;
+function cost(n,f){const j=(Math.imul(n,2654435761)>>>16)%1000/1000;let m;
+ if(f<.15)m=8;else if(f<.30)m=8+(f-.15)/.15*10;else if(f<.60)m=(n%40==39)?45:15+j*6;
+ else if(f<.70)m=35;else if(f<.85)m=12;else m=9;return m/1000}
+function mk(bp,dur){return{bp,dur,t:0,q1:[],q2:[],gate:false,thr:false,wait:false,nR:0,n:0,busy:null,done:0,pend:[],prev:0,nD:RF,shown:{tc:0,gen:0},lat:0,ticks:0,miss:0,missAt:-9,lats:[],peak:0,thrN:0,fin:false,fresh:true}}
+function step(s,dt){s.t+=dt;const t=s.t;
+ if(t<s.dur&&t>=s.nR){if(s.bp&&s.gate)s.wait=true;else{if(s.wait){s.nR=t;s.wait=false}s.q1.push({id:s.n++,tc:t});s.nR+=R}}
+ if(s.busy&&t>=s.done){const r=s.busy;s.busy=null;if(r.id>0)s.pend.push({tc:(s.prev+r.tc)/2,gen:1});s.pend.push({tc:r.tc,gen:0});s.prev=r.tc}
+ while(s.pend.length&&s.q2.length<CAP2)s.q2.push(s.pend.shift());
+ if(!s.busy&&!s.pend.length&&s.q1.length){const r=s.q1.shift(),d=s.q1.length;s.peak=Math.max(s.peak,d+1);
+  if(s.bp){if(!s.thr&&d>=3){s.gate=s.thr=true;s.thrN++}else if(s.thr&&d<=1){s.gate=s.thr=false}}
+  s.busy=r;s.done=t+cost(r.id,t/s.dur)}
+ if(t>=s.nD){s.nD+=RF;s.ticks++;const it=s.q2.shift();
+  if(it){s.shown=it;s.lat=t-it.tc;s.lats.push(s.lat);s.fresh=true}else{s.miss++;s.missAt=t}}
+ if(t>=s.dur&&!s.busy&&!s.pend.length&&!s.q1.length&&!s.q2.length)s.fin=true;
+ if(t>s.dur+12)s.fin=true}
+function pct(a,p){if(!a.length)return 0;const b=a.slice().sort((x,y)=>x-y);return b[Math.min(b.length-1,Math.floor(b.length*p))]}
+//SIM-END
+const W=320,H=180,N=W*H,A=new Float32Array(N),D=new Float32Array(N);
+for(let y=0;y<H;y++)for(let x=0;x<W;x++){const dx=x-W/2,dy=y-H/2,i=y*W+x;A[i]=Math.atan2(dy,dx)/Math.PI;D[i]=Math.hypot(dx,dy)+1}
+const hs=n=>(Math.imul(n|0,2654435761)>>>16)%1000/1000;
+const PH=[[0,.15,'calm','#2a8f5a'],[.15,.3,'ramp','#c9a227'],[.3,.6,'heavy','#c8344b'],[.6,.7,'stream','#8a45d6'],[.7,.85,'recover','#c9a227'],[.85,1,'calm','#2a8f5a']];
+function inten(f){return f<.15?.12:f<.3?.12+(f-.15)/.15*.7:f<.6?1:f<.7?1.25:f<.85?.45:.12}
+const MSG='   FRAME GENERATION   60 FPS IN, 120 HZ OUT   WHAT YOU SEE IS WHAT THE PIPELINE FINISHED, NOT WHAT YOU DID   ';
+function scene(P,T,gen){const I=inten(T/P.s.dur),sh=Math.floor(T*10),d=P.img.data,m=Math.min(.92,I*1.1);
+ for(let y=0;y<H;y++){const g=(I>.7&&hs(sh*7+(y>>3))<.05)?(hs(y+sh)*34)|0:0;
+  for(let x=0;x<W;x++){const i=y*W+x,xx=x+g,
+   p=Math.sin(xx*.045+T*1.1)+Math.sin(y*.06-T*1.7)+Math.sin((xx+y)*.03+T*.8);
+   let r=110+40*p,gr=70+34*Math.sin(p+T),b=150+45*Math.cos(p*1.3);
+   if(I>.15){const u=A[i]*4+T*.3,v=18/D[i]+T*2,c=(((u*8)|0)^((v*2)|0))&1,k=(c?1:.22)*Math.min(1,D[i]/50);
+    r=r*(1-m)+m*k*(200+55*Math.cos(v));gr=gr*(1-m)+m*k*(90+70*Math.sin(v*.7));b=b*(1-m)+m*k*255}
+   if(I>1.1){r=255-r;gr=255-gr;b=255-b}
+   const o=i*4;d[o]=r;d[o+1]=gr;d[o+2]=b;d[o+3]=255}}
+ const c=P.cx;c.putImageData(P.img,0,0);
+ const nP=(I*150)|0;c.fillStyle='#fff';
+ for(let k=0;k<nP;k++){const a=k*2.399+T*.25,rad=(((k*37)%100)/100+T*.6*(.5+(k%5)/5))%1*120;c.fillRect(W/2+Math.cos(a)*rad,H/2+Math.sin(a)*rad*.62,1+(rad>70),1+(rad>70))}
+ c.font='bold 13px monospace';c.fillStyle='#fff';c.shadowColor='#000';c.shadowBlur=3;
+ const x0=W-((T*70)%(W+MSG.length*8));for(let i=0;i<MSG.length;i++){const x=x0+i*8;if(x>-9&&x<W)c.fillText(MSG[i],x,H-10+Math.sin(i*.5+T*4)*5)}
+ c.fillStyle=P.col;c.fillText(PH.find(q=>T/P.s.dur>=q[0]&&T/P.s.dur<q[1])?.[2]||'calm',6,15);
+ if(gen){c.fillStyle='#ffe14a';c.fillText('GEN',W-32,15)}c.shadowBlur=0}
+function mkP(id,bp,col){const cv=document.getElementById('c'+id);return{id,bp,col,cv,cx:cv.getContext('2d'),img:cv.getContext('2d').createImageData(W,H),s:null,scr:document.getElementById('s'+id),
+ tl:document.getElementById('tl'+id).getContext('2d'),sp:document.getElementById('sp'+id).getContext('2d')}}
+const Ps=[mkP('a',false,'#ff4f7b'),mkP('b',true,'#35e0ff')];
+let running=false,last=0,spd=1;
+function start(){const dur=+len.value;spd=+document.getElementById('spd').value;Ps.forEach(P=>{P.s=mk(P.bp,dur)});running=true;sum.textContent='Running...'}
+document.getElementById('go').onclick=start;
+function timeline(P){const c=P.tl,s=P.s,w=600,h=30;c.clearRect(0,0,w,h);
+ PH.forEach(q=>{c.fillStyle=q[3];c.globalAlpha=.35;c.fillRect(q[0]*w,8,(q[1]-q[0])*w,14)});c.globalAlpha=1;
+ const mk2=(f,col,y)=>{c.fillStyle=col;c.fillRect(Math.min(1,f)*w-1.5,y,3,h-y*2+ (y?0:0))};
+ mk2(s.t/s.dur,'#fff',2);c.fillStyle=P.col;c.fillRect(Math.min(1,s.shown.tc/s.dur)*w-2,5,4,20)}
+function spark(P){const c=P.sp,L=P.s.lats.slice(-500),w=600,h=50;c.clearRect(0,0,w,h);if(!L.length)return;
+ const mx=Math.max(.15,...L);c.strokeStyle=P.col;c.lineWidth=1.5;c.beginPath();
+ L.forEach((v,i)=>{const x=i/Math.max(1,L.length-1)*w,y=h-2-v/mx*(h-6);i?c.lineTo(x,y):c.moveTo(x,y)});c.stroke();
+ c.fillStyle='#6f7f9f';c.font='10px monospace';c.fillText('latency, last 500 frames, max '+(mx*1000|0)+' ms',4,10)}
+function loop(ts){const dt=Math.min(.05,(ts-last)/1000)*spd;last=ts;
+ for(const P of Ps){const s=P.s;if(!s)continue;
+  if(running){let a=dt;while(a>1e-9&&!s.fin){const x=Math.min(.001,a);step(s,x);a-=x}}
+  if(s.fresh){scene(P,s.shown.tc,s.shown.gen);s.fresh=false}
+  P.scr.style.outline=(s.t-s.missAt<.12)?'2px solid #ff2a2a':'2px solid transparent';
+  const q=P.id;document.getElementById('l'+q).textContent=Math.round(s.lat*1000);
+  document.getElementById('m'+q).textContent=s.miss;document.getElementById('q'+q).textContent=s.q1.length;
+  document.getElementById('t'+q).textContent=s.thrN;timeline(P);spark(P)}
+ if(running&&Ps.every(P=>P.s.fin)){running=false;const [a,b]=Ps.map(P=>P.s);
+  const f=s=>`p50 ${(pct(s.lats,.5)*1000)|0} ms, p99 ${(pct(s.lats,.99)*1000)|0} ms, missed ${(100*s.miss/s.ticks).toFixed(1)}%`;
+  sum.innerHTML=`<b style="color:#ff4f7b">No backpressure:</b> ${f(a)}<br><b style="color:#35e0ff">Backpressure:</b> ${f(b)}`}
+ requestAnimationFrame(loop)}
+const sum=document.getElementById('sum'),len=document.getElementById('len');
+Ps.forEach(P=>{P.s=mk(P.bp,15);scene(P,0,0)});requestAnimationFrame(t=>{last=t;loop(t)});
+</script></body></html>

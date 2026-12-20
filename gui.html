@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Backpressure Pipeline - Live Demo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1d2430; --muted:#667085; --line:#e3e6eb;
+          --red:#d93025; --blue:#1a73e8; --green:#188038; --amber:#b06000; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, "Segoe UI", Ubuntu, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:14px 22px; background:#101828; color:#fff; }
+  header h1 { margin:0; font-size:20px; font-weight:600; }
+  header p { margin:4px 0 0; font-size:13px; color:#c0c7d4; }
+  .controls { display:flex; flex-wrap:wrap; gap:14px 22px; align-items:end; padding:14px 22px; background:var(--card); border-bottom:1px solid var(--line); }
+  .controls label { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:4px; }
+  .controls select, .controls input[type=range] { font-size:14px; }
+  .controls select { padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  .val { color:var(--text); font-weight:600; }
+  button { font-size:15px; font-weight:600; border:0; border-radius:8px; padding:10px 18px; background:var(--blue); color:#fff; cursor:pointer; }
+  button:disabled { background:#9bb7e6; cursor:default; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; padding:16px 22px; }
+  @media (max-width: 900px) { .grid { grid-template-columns:1fr; } }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  .ptitle { display:flex; justify-content:space-between; align-items:center; margin-bottom:2px; }
+  .ptitle h2 { margin:0; font-size:17px; }
+  .pill { font-size:12px; padding:3px 10px; border-radius:99px; background:#eef0f4; color:var(--muted); }
+  .pill.run { background:#e8f0fe; color:var(--blue); } .pill.done { background:#e6f4ea; color:var(--green); }
+  .sub { font-size:12.5px; color:var(--muted); margin:0 0 10px; min-height:32px; }
+  .pipe { display:flex; align-items:center; gap:8px; margin:6px 0 12px; }
+  .box { border:2px solid var(--line); border-radius:10px; padding:8px 10px; font-size:13px; text-align:center; min-width:78px; background:#fafbfc; }
+  .box small { display:block; color:var(--muted); font-size:11px; }
+  .box.paused { border-color:var(--red); background:#fdeceb; color:var(--red); font-weight:600; }
+  .box.active { border-color:var(--green); }
+  .arrow { color:#98a2b3; }
+  .qwrap { flex:1; }
+  .qbar { height:26px; border:2px solid var(--line); border-radius:8px; background:#fafbfc; overflow:hidden; position:relative; }
+  .qfill { height:100%; width:0%; background:var(--blue); transition:width .08s linear; }
+  .qfill.red { background:var(--red); }
+  .qlabel { font-size:11px; color:var(--muted); margin-top:2px; text-align:center; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:8px; }
+  .stat { background:#f3f5f8; border-radius:8px; padding:6px 10px; }
+  .stat b { display:block; font-size:22px; } .stat span { font-size:11px; color:var(--muted); }
+  canvas { width:100%; height:200px; display:block; }
+  .log { font-family: ui-monospace, Menlo, Consolas, monospace; font-size:12px; height:96px; overflow:hidden; margin-top:6px; color:#344054; }
+  .log div { white-space:nowrap; }
+  .t { color:var(--red); } .r { color:var(--green); }
+  .result { display:none; margin-top:8px; border-top:1px dashed var(--line); padding-top:8px; font-size:13px; }
+  .result table { width:100%; border-collapse:collapse; }
+  .result td { padding:2px 0; } .result td:last-child { text-align:right; font-weight:600; }
+  #summary { margin:0 22px 22px; padding:14px 18px; border-radius:12px; background:#101828; color:#fff; display:none; font-size:15px; line-height:1.5; }
+  #summary b { color:#8ab4f8; }
+  .legend { padding:0 22px 20px; font-size:12.5px; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Backpressure-Aware Multi-Stage Pipeline</h1>
+  <p>Source &rarr; queue &rarr; slow Process stage &rarr; Sink. When the queue gets too full, a signal (SIGUSR1) tells the source to pause; SIGUSR2 resumes it. &nbsp;<a href="/frame" style="color:#8ab4f8">Frame-generation smoothness lab &rarr;</a></p>
+</header>
+
+<div class="controls">
+  <label>Workload
+    <select id="workload"><option value="steady">Steady (1 item / ms)</option><option value="bursty">Bursty (fast / slow phases)</option></select></label>
+  <label>Left panel
+    <select id="modeL"><option value="nobp" selected>No backpressure</option><option value="bp">Static backpressure</option><option value="adapt">Adaptive backpressure</option></select></label>
+  <label>Right panel
+    <select id="modeR"><option value="nobp">No backpressure</option><option value="bp" selected>Static backpressure</option><option value="adapt">Adaptive backpressure</option></select></label>
+  <label>Process time per item: <span class="val" id="pusVal">2.0 ms</span>
+    <input type="range" id="pus" min="1000" max="4000" step="250" value="2000"></label>
+  <label>Items: <span class="val" id="itemsVal">3000</span>
+    <input type="range" id="items" min="1000" max="8000" step="500" value="3000"></label>
+  <button id="go">&#9654; Run both</button>
+</div>
+
+<div class="grid" id="grid"></div>
+<div id="summary"></div>
+<div class="legend">Red band on the chart = source was paused by a throttle signal. Dashed line = high watermark (queue depth that triggers throttling). "Wait now" estimates how long a new item would wait = queue depth &times; process time.</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const NAMES = { nobp: "No backpressure", bp: "Static backpressure", adapt: "Adaptive backpressure" };
+const COLORS = { nobp: "#d93025", bp: "#1a73e8", adapt: "#188038" };
+const BLURB = {
+  nobp: "Nothing slows the source, so items pile up in the queue and every item waits behind all of them.",
+  bp: "Fixed watermarks: throttle the source at a high mark, resume at a low mark.",
+  adapt: "A timer signal lets the controller move the watermark based on idle time and worst latency."
+};
+const panels = {};
+
+function panelHTML(side) {
+  return `<div class="panel">
+    <div class="ptitle"><h2 id="${side}-title"></h2><span class="pill" id="${side}-status">idle</span></div>
+    <p class="sub" id="${side}-sub"></p>
+    <div class="pipe">
+      <div class="box" id="${side}-source">Source<small id="${side}-srcstate">ready</small></div><span class="arrow">&#10140;</span>
+      <div class="qwrap"><div class="qbar"><div class="qfill" id="${side}-fill"></div></div><div class="qlabel">queue (same scale in both panels)</div></div>
+      <span class="arrow">&#10140;</span><div class="box">Process<small>slow stage</small></div>
+      <span class="arrow">&#10140;</span><div class="box">Sink<small>latency</small></div>
+    </div>
+    <div class="stats">
+      <div class="stat"><b id="${side}-depth">0</b><span>items in queue</span></div>
+      <div class="stat"><b id="${side}-wait">0 ms</b><span>wait now</span></div>
+      <div class="stat"><b id="${side}-thr">0</b><span>throttle signals</span></div>
+    </div>
+    <canvas id="${side}-chart"></canvas>
+    <div class="log" id="${side}-log"></div>
+    <div class="result" id="${side}-result"></div>
+  </div>`;
+}
+
+class Panel {
+  constructor(side) { this.side = side; this.reset(); this.setMode($("mode" + side).value); }
+  el(n) { return $(this.side + "-" + n); }
+  setMode(mode) {
+    this.mode = mode;
+    this.el("title").textContent = NAMES[mode];
+    this.el("sub").textContent = BLURB[mode];
+  }
+  reset() {
+    this.t = []; this.d = []; this.g = []; this.h = []; this.throttles = 0; this.result = null; this.finished = false;
+    if (this.es) { this.es.close(); this.es = null; }
+    for (const n of ["log", "result"]) this.el(n).innerHTML = "";
+    this.el("result").style.display = "none";
+    this.el("depth").textContent = "0"; this.el("wait").textContent = "0 ms"; this.el("thr").textContent = "0";
+    this.el("fill").style.width = "0%"; this.el("fill").classList.remove("red");
+    this.setSource(false, "ready");
+    this.setStatus("idle", "");
+    this.draw();
+  }
+  setStatus(text, cls) { const s = this.el("status"); s.textContent = text; s.className = "pill " + cls; }
+  setSource(paused, text) {
+    const b = this.el("source");
+    b.className = "box" + (paused ? " paused" : (text === "running" ? " active" : ""));
+    this.el("srcstate").textContent = text;
+  }
+  log(html) {
+    const l = this.el("log"); const d = document.createElement("div"); d.innerHTML = html; l.appendChild(d);
+    while (l.children.length > 6) l.removeChild(l.firstChild);
+  }
+  start(params) {
+    this.reset(); this.params = params; this.setMode(params.mode);
+    this.setStatus("running", "run"); this.setSource(false, "running");
+    const q = new URLSearchParams(params).toString();
+    const es = new EventSource("/run?" + q); this.es = es;
+    es.onmessage = ev => this.onData(JSON.parse(ev.data));
+    es.addEventListener("done", () => { this.finish(); });
+    es.onerror = () => { if (!this.finished) { this.finish(true); } };
+  }
+  finish(err) {
+    this.finished = true; if (this.es) { this.es.close(); this.es = null; }
+    if (!err) { this.setStatus("done", "done"); this.setSource(false, "finished"); }
+    else this.setStatus("error", "");
+    window.dispatchEvent(new Event("panel-done"));
+  }
+  onData(m) {
+    const pms = this.params.process_us / 1000;
+    if (m.type === "sample") {
+      this.t.push(m.t); this.d.push(m.depth); this.g.push(m.throttled);
+      this.h.push(this.mode === "nobp" ? null : m.high);
+      this.el("depth").textContent = m.depth;
+      this.el("wait").textContent = Math.round(m.depth * pms) + " ms";
+      const sc = shared().ymax;
+      this.el("fill").style.width = Math.min(100, 100 * m.depth / sc) + "%";
+      this.el("fill").classList.toggle("red", m.depth > 0.6 * sc && this.mode === "nobp");
+    } else if (m.type === "event") {
+      if (m.kind === "THROTTLE") {
+        this.throttles++; this.el("thr").textContent = this.throttles; this.setSource(true, "PAUSED");
+        this.log(`<span class="t">${m.t.toFixed(2)}s  SIGUSR1 &rarr; throttle (queue=${m.depth})</span>`);
+      } else {
+        this.setSource(false, "running");
+        this.log(`<span class="r">${m.t.toFixed(2)}s  SIGUSR2 &rarr; release (queue=${m.depth})</span>`);
+      }
+    } else if (m.type === "result") {
+      this.result = m;
+      const r = this.el("result");
+      r.innerHTML = `<table>
+        <tr><td>Throughput</td><td>${m.throughput.toFixed(0)} items/s</td></tr>
+        <tr><td>Latency p50 / p95</td><td>${m.p50.toFixed(0)} / ${m.p95.toFixed(0)} ms</td></tr>
+        <tr><td>Latency p99 (tail)</td><td>${m.p99.toFixed(0)} ms</td></tr>
+        <tr><td>Peak queue</td><td>${m.peak} items</td></tr></table>`;
+      r.style.display = "block";
+    }
+    redrawAll();
+  }
+  draw() {
+    const c = this.el("chart"); const dpr = window.devicePixelRatio || 1;
+    const W = c.clientWidth || 600, H = c.clientHeight || 200;
+    if (c.width !== Math.round(W * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+    const ctx = c.getContext("2d"); if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    const { ymax, tmax } = shared();
+    const L = 42, R = 8, T = 8, B = 24, pw = W - L - R, ph = H - T - B;
+    const X = t => L + pw * t / tmax, Y = v => T + ph * (1 - v / ymax);
+    ctx.font = "11px system-ui, sans-serif"; ctx.fillStyle = "#667085"; ctx.strokeStyle = "#e3e6eb"; ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const v = ymax * i / 4, y = Y(v);
+      ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(W - R, y); ctx.stroke();
+      ctx.textAlign = "right"; ctx.fillText(Math.round(v), L - 5, y + 4);
+    }
+    ctx.textAlign = "center";
+    for (let s = 0; s <= tmax; s += (tmax > 12 ? 2 : 1)) ctx.fillText(s + "s", X(s), H - 8);
+    // throttle bands
+    ctx.fillStyle = "rgba(217,48,37,0.13)";
+    for (let i = 1; i < this.t.length; i++) if (this.g[i]) ctx.fillRect(X(this.t[i - 1]), T, X(this.t[i]) - X(this.t[i - 1]), ph);
+    // high watermark
+    if (this.mode !== "nobp") {
+      ctx.setLineDash([5, 4]); ctx.strokeStyle = "#475467"; ctx.beginPath(); let first = true;
+      for (let i = 0; i < this.t.length; i++) { if (this.h[i] == null) continue; const x = X(this.t[i]), y = Y(this.h[i]); first ? ctx.moveTo(x, y) : ctx.lineTo(x, y); first = false; }
+      ctx.stroke(); ctx.setLineDash([]);
+    }
+    // queue depth line
+    ctx.strokeStyle = COLORS[this.mode]; ctx.lineWidth = 2.2; ctx.beginPath();
+    for (let i = 0; i < this.t.length; i++) { const x = X(this.t[i]), y = Y(this.d[i]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+    ctx.stroke();
+  }
+}
+
+function shared() {
+  let ymax = 60, tmax = 5;
+  for (const p of Object.values(panels)) {
+    for (const v of p.d) ymax = Math.max(ymax, v);
+    for (const v of p.h) if (v != null) ymax = Math.max(ymax, v);
+    if (p.t.length) tmax = Math.max(tmax, p.t[p.t.length - 1] * 1.02);
+  }
+  return { ymax: Math.ceil(ymax / 50) * 50, tmax: Math.ceil(tmax) };
+}
+function redrawAll() { for (const p of Object.values(panels)) p.draw(); }
+
+function showSummary() {
+  const a = panels.L.result, b = panels.R.result; if (!a || !b) return;
+  const ratio = a.p99 / b.p99, dthr = 100 * (b.throughput - a.throughput) / a.throughput;
+  const s = $("summary"); s.style.display = "block";
+  s.innerHTML = `<b>${NAMES[panels.R.mode]}</b> vs <b>${NAMES[panels.L.mode]}</b>:
+    p99 latency <b>${b.p99.toFixed(0)} ms</b> vs ${a.p99.toFixed(0)} ms
+    (${ratio >= 1 ? ratio.toFixed(1) + "&times; lower" : (1 / ratio).toFixed(1) + "&times; higher"}),
+    peak queue <b>${b.peak}</b> vs ${a.peak},
+    throughput <b>${b.throughput.toFixed(0)}/s</b> vs ${a.throughput.toFixed(0)}/s
+    (${dthr >= 0 ? "+" : ""}${dthr.toFixed(0)}%).`;
+}
+
+function init() {
+  $("grid").innerHTML = panelHTML("L") + panelHTML("R");
+  panels.L = new Panel("L"); panels.R = new Panel("R");
+  $("modeL").onchange = () => { if (!panels.L.es) panels.L.setMode($("modeL").value); };
+  $("modeR").onchange = () => { if (!panels.R.es) panels.R.setMode($("modeR").value); };
+  $("pus").oninput = () => $("pusVal").textContent = ($("pus").value / 1000).toFixed(1) + " ms";
+  $("items").oninput = () => $("itemsVal").textContent = $("items").value;
+  window.addEventListener("resize", redrawAll);
+  window.addEventListener("panel-done", () => {
+    if (panels.L.finished && panels.R.finished) { $("go").disabled = false; showSummary(); }
+  });
+  $("go").onclick = () => {
+    $("go").disabled = true; $("summary").style.display = "none";
+    const base = { workload: $("workload").value, process_us: $("pus").value, items: $("items").value };
+    panels.L.start({ ...base, mode: $("modeL").value });
+    panels.R.start({ ...base, mode: $("modeR").value });
+  };
+}
+init();
+</script>
+</body>
+</html>
