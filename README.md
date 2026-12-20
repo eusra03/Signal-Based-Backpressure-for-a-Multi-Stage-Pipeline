@@ -6,6 +6,7 @@ When a stage in a pipeline (for example render → frame generation → display)
 
 **Result:** p99 latency dropped from about 2,230 ms to 84 ms under steady load (~27x) and from about 560 ms to 84 ms under bursty load, at a measurable cost in throughput under bursts. The project reports that trade-off instead of hiding it.
 
+<img width="1274" height="635" alt="image" src="https://github.com/user-attachments/assets/5e94a51c-c2af-41ff-9832-cf05d1358786" />
 
 ## How it works
 
